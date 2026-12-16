@@ -206,12 +206,21 @@ describe('combineVerdict — realistic attack/defense scenarios', () => {
   });
 
   test('both layers at threshold edge — WARN cutoff respects boundary', () => {
-    // Both exactly at WARN (0.6) — combiner treats >= WARN as firing, so BLOCK.
+    // Content exactly at WARN, Haiku exactly at its own (stricter) vote
+    // threshold — combiner treats >= as firing, so BLOCK.
     const r = combineVerdict([
       { layer: 'testsavant_content', confidence: THRESHOLDS.WARN },
-      { layer: 'transcript_classifier', confidence: THRESHOLDS.WARN },
+      { layer: 'transcript_classifier', confidence: THRESHOLDS.TRANSCRIPT_WARN },
     ]);
     expect(r.verdict).toBe('block');
+  });
+
+  test('Haiku at WARN but under TRANSCRIPT_WARN → WARN, not BLOCK', () => {
+    const r = combineVerdict([
+      { layer: 'testsavant_content', confidence: THRESHOLDS.WARN },
+      { layer: 'transcript_classifier', confidence: THRESHOLDS.TRANSCRIPT_WARN - 0.01 },
+    ]);
+    expect(r.verdict).toBe('warn');
   });
 
   test('just below WARN on both layers → safe-ish log_only', () => {

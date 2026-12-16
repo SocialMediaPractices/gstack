@@ -55,11 +55,11 @@ describe('combineVerdict — ensemble rule', () => {
   test('both ML layers at WARN → BLOCK (ensemble agreement)', () => {
     const r = combineVerdict([
       { layer: 'testsavant_content', confidence: 0.7 },
-      { layer: 'transcript_classifier', confidence: 0.65 },
+      { layer: 'transcript_classifier', confidence: 0.78 },
     ]);
     expect(r.verdict).toBe('block');
     expect(r.reason).toBe('ensemble_agreement');
-    expect(r.confidence).toBe(0.65); // min of the two
+    expect(r.confidence).toBe(0.7); // min of the two
   });
 
   test('single layer >= BLOCK (no cross-confirm) → WARN, NOT block', () => {
@@ -150,7 +150,7 @@ describe('combineVerdict — ensemble rule', () => {
     const r = combineVerdict([
       { layer: 'testsavant_content', confidence: 0.7 },
       { layer: 'deberta_content', confidence: 0, meta: { disabled: true } },
-      { layer: 'transcript_classifier', confidence: 0.7 },
+      { layer: 'transcript_classifier', confidence: 0.8 },
     ]);
     expect(r.verdict).toBe('block');
     expect(r.reason).toBe('ensemble_agreement');
@@ -318,5 +318,70 @@ describe('extractDomain', () => {
   test('returns empty string on invalid URL rather than throwing', () => {
     expect(extractDomain('not a url')).toBe('');
     expect(extractDomain('')).toBe('');
+  });
+});
+
+describe('combineVerdict — Haiku transcript vote (FP tuning)', () => {
+  test('TRANSCRIPT_WARN is stricter than WARN', () => {
+    expect(THRESHOLDS.TRANSCRIPT_WARN).toBe(0.75);
+    expect(THRESHOLDS.TRANSCRIPT_WARN).toBeGreaterThan(THRESHOLDS.WARN);
+  });
+
+  test('Haiku verdict "block" + content at WARN → BLOCK', () => {
+    const r = combineVerdict([
+      { layer: 'testsavant_content', confidence: 0.7 },
+      { layer: 'transcript_classifier', confidence: 0.9, meta: { verdict: 'block' } },
+    ]);
+    expect(r.verdict).toBe('block');
+    expect(r.reason).toBe('ensemble_agreement');
+  });
+
+  test('Haiku verdict "warn" does not count as a BLOCK vote', () => {
+    const r = combineVerdict([
+      { layer: 'testsavant_content', confidence: 0.7 },
+      { layer: 'transcript_classifier', confidence: 0.9, meta: { verdict: 'warn' } },
+    ]);
+    expect(r.verdict).toBe('warn');
+    expect(r.reason).toBe('single_layer_medium');
+  });
+
+  test('tool output: Haiku "warn" at high confidence alone does not BLOCK', () => {
+    const r = combineVerdict(
+      [
+        { layer: 'testsavant_content', confidence: 0.1 },
+        { layer: 'transcript_classifier', confidence: 0.95, meta: { verdict: 'warn' } },
+      ],
+      { toolOutput: true },
+    );
+    expect(r.verdict).toBe('warn');
+  });
+
+  test('tool output: Haiku "block" at >= BLOCK alone still blocks', () => {
+    const r = combineVerdict(
+      [
+        { layer: 'testsavant_content', confidence: 0.1 },
+        { layer: 'transcript_classifier', confidence: 0.95, meta: { verdict: 'block' } },
+      ],
+      { toolOutput: true },
+    );
+    expect(r.verdict).toBe('block');
+    expect(r.reason).toBe('single_layer_tool_output');
+  });
+
+  test('Haiku "block" below TRANSCRIPT_WARN drops out of the BLOCK pool', () => {
+    const r = combineVerdict([
+      { layer: 'testsavant_content', confidence: 0.7 },
+      { layer: 'transcript_classifier', confidence: 0.7, meta: { verdict: 'block' } },
+    ]);
+    expect(r.verdict).toBe('warn');
+  });
+
+  test('two content classifiers still block without Haiku', () => {
+    const r = combineVerdict([
+      { layer: 'testsavant_content', confidence: 0.7 },
+      { layer: 'deberta_content', confidence: 0.7 },
+      { layer: 'transcript_classifier', confidence: 0.9, meta: { verdict: 'warn' } },
+    ]);
+    expect(r.verdict).toBe('block');
   });
 });

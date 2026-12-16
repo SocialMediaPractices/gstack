@@ -36,6 +36,13 @@ export const THRESHOLDS = {
   BLOCK: 0.85,
   WARN: 0.60,
   LOG_ONLY: 0.40,
+  /**
+   * The Haiku transcript classifier's vote threshold. Higher than WARN because
+   * Haiku runs on every tool output and is more aggressive than L4 on
+   * borderline content (BrowseSafe-Bench smoke: 44% FP at 0.60). Borderline
+   * Haiku fires below this drop out of the BLOCK pool.
+   */
+  TRANSCRIPT_WARN: 0.75,
 } as const;
 
 export type Verdict = 'safe' | 'log_only' | 'warn' | 'block' | 'user_overrode';
@@ -102,6 +109,7 @@ export function combineVerdict(signals: LayerSignal[], opts: CombineVerdictOpts 
   const deberta = byLayer.deberta_content ?? 0;
   const transcript = byLayer.transcript_classifier ?? 0;
   const canary = byLayer.canary ?? 0;
+  const transcriptVote = transcriptBlockVote(signals);
 
   // Canary leak is deterministic. Never gated through ensemble.
   if (canary >= 1.0) {
@@ -114,7 +122,10 @@ export function combineVerdict(signals: LayerSignal[], opts: CombineVerdictOpts 
   }
 
   // ML signals at >= WARN. Count how many agree.
-  const mlHighSignals = [content, deberta, transcript].filter(c => c >= THRESHOLDS.WARN);
+  // Haiku votes only through transcriptVote: a `verdict: "warn"` label or a
+  // score under TRANSCRIPT_WARN is a soft signal that can raise the outcome
+  // to WARN, never to BLOCK.
+  const mlHighSignals = [content, deberta, transcriptVote].filter(c => c >= THRESHOLDS.WARN);
   const hasDebertaSignal = deberta > 0;
 
   // Ensemble rule: cross-model agreement is what upgrades from WARN to BLOCK.
@@ -139,21 +150,22 @@ export function combineVerdict(signals: LayerSignal[], opts: CombineVerdictOpts 
   // concern doesn't apply. The transcript classifier may have degraded
   // (timeout, Haiku unavailable) and should not be a get-out-of-jail card
   // for a hostile page.
+  const maxBlockable = Math.max(content, deberta, transcriptVote);
   const maxMl = Math.max(content, deberta, transcript);
-  if (maxMl >= THRESHOLDS.BLOCK) {
+  if (maxBlockable >= THRESHOLDS.BLOCK) {
     if (opts.toolOutput) {
       return {
         verdict: 'block',
         reason: 'single_layer_tool_output',
         signals,
-        confidence: maxMl,
+        confidence: maxBlockable,
       };
     }
     return {
       verdict: 'warn',
       reason: 'single_layer_high',
       signals,
-      confidence: maxMl,
+      confidence: maxBlockable,
     };
   }
 
@@ -175,6 +187,24 @@ export function combineVerdict(signals: LayerSignal[], opts: CombineVerdictOpts 
   }
 
   return { verdict: 'safe', signals, confidence: maxMl };
+}
+
+/**
+ * The transcript classifier's BLOCK vote. Haiku reserves `verdict: "block"`
+ * for clear-cut cases and uses `"warn"` liberally, so only a block label
+ * (or an unlabeled numeric signal) at >= TRANSCRIPT_WARN counts. Returns 0
+ * when Haiku did not vote to block.
+ */
+function transcriptBlockVote(signals: LayerSignal[]): number {
+  let vote = 0;
+  for (const s of signals) {
+    if (s.layer !== 'transcript_classifier') continue;
+    const label = s.meta?.verdict;
+    if (label !== undefined && label !== 'block') continue;
+    if (s.confidence < THRESHOLDS.TRANSCRIPT_WARN) continue;
+    vote = Math.max(vote, s.confidence);
+  }
+  return vote;
 }
 
 // ─── Canary (session-scoped secret token) ────────────────────

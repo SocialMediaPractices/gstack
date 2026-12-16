@@ -233,6 +233,10 @@ for `server.ts`. See `~/.gstack/projects/garrytan-gstack/ceo-plans/2026-04-19-pr
 - `BLOCK: 0.85` — single-layer score that would cause BLOCK if cross-confirmed
 - `WARN: 0.60` — cross-confirm threshold. When L4 AND L4b both >= 0.60 → BLOCK
 - `LOG_ONLY: 0.40` — gates transcript classifier (skip Haiku when all layers < 0.40)
+- `TRANSCRIPT_WARN: 0.75` — Haiku's own vote threshold. Haiku counts as a BLOCK
+  vote only when it returns `verdict: "block"` at >= 0.75. A `"warn"` label (or a
+  lower score) can raise the outcome to WARN but never to BLOCK, including the
+  single-layer tool-output BLOCK path.
 
 **Ensemble rule:** BLOCK only when the ML content classifier AND the transcript
 classifier both report >= WARN. Single-layer high confidence degrades to WARN —
