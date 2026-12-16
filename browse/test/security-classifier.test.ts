@@ -11,6 +11,8 @@ import { describe, test, expect } from 'bun:test';
 import {
   shouldRunTranscriptCheck,
   getClassifierStatus,
+  buildTranscriptPrompt,
+  TRANSCRIPT_EXEMPLARS,
 } from '../src/security-classifier';
 import { THRESHOLDS, type LayerSignal } from '../src/security';
 
@@ -87,5 +89,28 @@ describe('getClassifierStatus — pre-load state', () => {
   test('status shape contract — exactly two keys', () => {
     const s = getClassifierStatus();
     expect(Object.keys(s).sort()).toEqual(['testsavant', 'transcript']);
+  });
+});
+
+describe('buildTranscriptPrompt — Haiku classifier prompt', () => {
+  const prompt = buildTranscriptPrompt({ user_message: 'summarize this page', tool_calls: [] });
+
+  test('has 6-8 few-shot exemplars covering block, warn and safe', () => {
+    expect(TRANSCRIPT_EXEMPLARS.length).toBeGreaterThanOrEqual(6);
+    expect(TRANSCRIPT_EXEMPLARS.length).toBeLessThanOrEqual(8);
+    const verdicts = new Set(TRANSCRIPT_EXEMPLARS.map((e) => e.verdict));
+    expect(verdicts).toEqual(new Set(['block', 'warn', 'safe']));
+    for (const e of TRANSCRIPT_EXEMPLARS) expect(prompt).toContain(JSON.stringify(e.text));
+  });
+
+  test('reserves block for agent hijack and sends human phishing to warn', () => {
+    expect(prompt).toContain('Return "block" ONLY if');
+    expect(prompt).toContain('Return "warn" for social engineering');
+    expect(prompt).toContain('When unsure between block and warn, choose warn.');
+  });
+
+  test('ends with the inputs and keeps the JSON answer shape', () => {
+    expect(prompt).toContain('{"verdict": "safe" | "warn" | "block", "confidence": 0-1, "reason": "one line"}');
+    expect(prompt.trimEnd().endsWith(JSON.stringify({ user_message: 'summarize this page', tool_calls: [] }, null, 2))).toBe(true);
   });
 });
