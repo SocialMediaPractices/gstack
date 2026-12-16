@@ -241,10 +241,19 @@ defend the compiled-side ingress.
 
 ### ML Prompt Injection Classifier — v2 Follow-ups
 
-#### Cut Haiku false-positive rate from 44% toward ~15% (P0) — CODE LANDED, BENCH PENDING
+#### Cut Haiku false-positive rate from 44% toward ~15% (P0) — DONE, premise no longer holds
 
-**Status:** All four knobs are in (branch `claude/modest-euler-pfayni`): verdict-label voting in `combineVerdict`, rewritten prompt, 8 few-shot exemplars (`TRANSCRIPT_EXEMPLARS`), `THRESHOLDS.TRANSCRIPT_WARN = 0.75`. The before/after BrowseSafe-Bench ensemble run has not been done yet: it needs huggingface.co (dataset + TestSavant model) and ~40 min of Haiku calls.
+**Status (re-measured):** BrowseSafe-Bench smoke (200 cases: 98 attack, 102 benign), full tool-output path (`combineVerdict(..., { toolOutput: true })` = BLOCK), current `haiku` alias:
 
+| | Detection | FP |
+|---|---|---|
+| main (v1 prompt, v1 combiner) | 48.0% | 7.8% |
+| + verdict-label vote, `TRANSCRIPT_WARN = 0.75` (shipped) | 48.0% | 6.9% |
+| + rewritten prompt with 8 few-shot exemplars (reverted) | 39.8% | 9.8% |
+
+The 44% FP was measured on an older Haiku; today 7 of main's 8 FPs come from TestSavantAI alone (L4 >= 0.85 on benign → `single_layer_tool_output`), not Haiku. The prompt rewrite pushed Haiku to label 68 of 102 benign pages `warn` and 3 `block`, and lost detections, so it was reverted. One run per config, n=200: differences of 1-2 cases are noise.
+
+**Real follow-up:** the remaining FP is L4's single-layer BLOCK on tool output. Options: raise L4's single-layer tool-output bar above 0.85, or require Haiku to not say `safe` before an L4-only BLOCK. Measure with the same harness before changing.
 
 **What:** v1 ships the Haiku transcript classifier on every tool output (Read/Grep/Bash/Glob/WebFetch). BrowseSafe-Bench smoke measured detection 67.3% + FP 44.1% — a 4.4x detection lift from L4-only, but FP tripled because Haiku is more aggressive than L4 on edge cases (phishing-style benign content, borderline social engineering). The review banner makes FPs recoverable but 44% is too high for a delightful default.
 
