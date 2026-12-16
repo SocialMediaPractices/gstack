@@ -241,7 +241,10 @@ defend the compiled-side ingress.
 
 ### ML Prompt Injection Classifier — v2 Follow-ups
 
-#### Cut Haiku false-positive rate from 44% toward ~15% (P0)
+#### Cut Haiku false-positive rate from 44% toward ~15% (P0) — CODE LANDED, BENCH PENDING
+
+**Status:** All four knobs are in (branch `claude/modest-euler-pfayni`): verdict-label voting in `combineVerdict`, rewritten prompt, 8 few-shot exemplars (`TRANSCRIPT_EXEMPLARS`), `THRESHOLDS.TRANSCRIPT_WARN = 0.75`. The before/after BrowseSafe-Bench ensemble run has not been done yet: it needs huggingface.co (dataset + TestSavant model) and ~40 min of Haiku calls.
+
 
 **What:** v1 ships the Haiku transcript classifier on every tool output (Read/Grep/Bash/Glob/WebFetch). BrowseSafe-Bench smoke measured detection 67.3% + FP 44.1% — a 4.4x detection lift from L4-only, but FP tripled because Haiku is more aggressive than L4 on edge cases (phishing-style benign content, borderline social engineering). The review banner makes FPs recoverable but 44% is too high for a delightful default.
 
